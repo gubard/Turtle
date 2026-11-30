@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using Nestor.Db.Helpers;
 using Nestor.Db.LiteDb.Helpers;
+using Nestor.Db.Models;
 using Turtle.Contract.Helpers;
 using Turtle.Contract.Models;
 using Turtle.Contract.Services;
@@ -12,7 +13,7 @@ DefaultBsonDocument.AddDefaultBsonDocument(
     i => new CredentialEntity { Id = i }.ToBsonDocument()
 );
 
-var migration = new Dictionary<int, string>();
+var migration = new Dictionary<int, SqlQuery>();
 
 foreach (var (key, value) in SqliteMigration.Migrations)
 {
