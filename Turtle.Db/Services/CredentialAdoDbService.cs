@@ -18,8 +18,8 @@ public sealed class CredentialAdoDbService
         ICredentialDbService,
         ICredentialDbCache
 {
-    public CredentialAdoDbService(IAdoDatabaseFactory factory, ILogger logger)
-        : base(factory, logger) { }
+    public CredentialAdoDbService(IAdoDatabaseFactory factory, ILoggerFactory logger)
+        : base(factory, logger.CreateLogger<CredentialAdoDbService>()) { }
 
     public override ConfiguredValueTaskAwaitable<Result<TurtleGetResponse>> GetAsync(
         TurtleGetRequest request,

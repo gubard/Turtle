@@ -13,21 +13,22 @@ DefaultBsonDocument.AddDefaultBsonDocument(
     i => new CredentialEntity { Id = i }.ToBsonDocument()
 );
 
+var key = 0;
 var migration = new Dictionary<int, SqlQuery>();
 
-foreach (var (key, value) in SqliteMigration.Migrations)
+foreach (var (_, value) in SqliteMigration.Migrations)
 {
-    migration.Add(key, value);
+    migration.Add(++key, value);
 }
 
-foreach (var (key, value) in TurtleMigration.Migrations)
+foreach (var (_, value) in TurtleMigration.Migrations)
 {
-    migration.Add(key, value);
+    migration.Add(++key, value);
 }
 
-foreach (var (key, value) in IdempotenceMigration.Migrations)
+foreach (var (_, value) in IdempotenceMigration.Migrations)
 {
-    migration.Add(key, value);
+    migration.Add(++key, value);
 }
 
 await WebApplication
