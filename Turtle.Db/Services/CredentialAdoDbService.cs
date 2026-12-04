@@ -247,7 +247,10 @@ public sealed class CredentialAdoDbService
             entities[index] = entity;
         }
 
-        await command.ExecuteNonQueryAsync(entities.CreateInsertQuery(), ct);
+        if (entities.Length != 0)
+        {
+            await command.ExecuteNonQueryAsync(entities.CreateInsertQuery(), ct);
+        }
     }
 
     private async ValueTask UpdateChangeOrderAsync(
