@@ -5,7 +5,6 @@ using Gaia.Models;
 using Gaia.Services;
 using Nestor.Db.LiteDb.Services;
 using Nestor.Db.Models;
-using Nestor.Db.Services;
 using Turtle.Contract.Helpers;
 using Turtle.Contract.Models;
 using Turtle.Contract.Services;
@@ -29,7 +28,7 @@ public sealed class CredentialLiteDbService
         _factoryOptions = factoryOptions;
     }
 
-    public override ConfiguredValueTaskAwaitable<TurtleGetResponse> GetAsync(
+    public override ConfiguredValueTaskAwaitable<Result<TurtleGetResponse>> GetAsync(
         TurtleGetRequest request,
         CancellationToken ct
     )
@@ -151,7 +150,7 @@ public sealed class CredentialLiteDbService
         );
     }
 
-    private async ValueTask<TurtleGetResponse> GetCore(
+    private async ValueTask<Result<TurtleGetResponse>> GetCore(
         TurtleGetRequest request,
         CancellationToken ct
     )

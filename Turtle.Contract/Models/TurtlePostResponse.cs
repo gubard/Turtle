@@ -4,7 +4,7 @@ using Nestor.Db.Models;
 
 namespace Turtle.Contract.Models
 {
-    public sealed class TurtlePostResponse : IValidationErrors, IPostResponse
+    public sealed class TurtlePostResponse : IPostResponse
     {
         public List<ValidationError> ValidationErrors { get; set; } = [];
         public EventEntity[] Events { get; set; } = [];
