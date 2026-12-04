@@ -34,7 +34,7 @@ await WebApplication
     .CreateBuilder(args)
     .CreateAndRunZeusApp<
         ICredentialService,
-        CredentialLiteDbService,
+        CredentialAdoDbService,
         TurtleGetRequest,
         TurtlePostRequest,
         TurtleGetResponse,

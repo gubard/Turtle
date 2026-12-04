@@ -1,32 +1,25 @@
 ﻿using System.Collections.Frozen;
+using System.Data.Common;
 using System.Runtime.CompilerServices;
 using Gaia.Helpers;
 using Gaia.Models;
 using Gaia.Services;
-using Nestor.Db.LiteDb.Services;
-using Nestor.Db.Models;
+using Microsoft.Extensions.Logging;
+using Nestor.Db.Helpers;
+using Nestor.Db.Services;
 using Turtle.Contract.Helpers;
 using Turtle.Contract.Models;
 using Turtle.Contract.Services;
-using UltraLiteDB;
 
 namespace Turtle.Db.Services;
 
-public sealed class CredentialLiteDbService
-    : LiteDbService<TurtleGetRequest, TurtlePostRequest, TurtleGetResponse, TurtlePostResponse>,
+public sealed class CredentialAdoDbService
+    : AdoDbService<TurtleGetRequest, TurtlePostRequest, TurtleGetResponse, TurtlePostResponse>,
         ICredentialDbService,
         ICredentialDbCache
 {
-    public CredentialLiteDbService(
-        IUltraLiteDatabaseFactory factory,
-        IFactory<DbValues> dbValuesFactory,
-        IFactory<DbServiceOptions> factoryOptions
-    )
-        : base(factory, nameof(CredentialEntity))
-    {
-        _dbValuesFactory = dbValuesFactory;
-        _factoryOptions = factoryOptions;
-    }
+    public CredentialAdoDbService(IAdoDatabaseFactory factory, ILogger logger)
+        : base(factory, logger) { }
 
     public override ConfiguredValueTaskAwaitable<Result<TurtleGetResponse>> GetAsync(
         TurtleGetRequest request,
@@ -38,12 +31,12 @@ public sealed class CredentialLiteDbService
 
     public ConfiguredValueTaskAwaitable UpdateAsync(TurtlePostRequest source, CancellationToken ct)
     {
-        return UpdateCore(source, ct).ConfigureAwait(false);
+        return TaskHelper.ConfiguredCompletedTask;
     }
 
     public ConfiguredValueTaskAwaitable UpdateAsync(TurtleGetResponse source, CancellationToken ct)
     {
-        return UpdateCore(source, ct).ConfigureAwait(false);
+        return TaskHelper.ConfiguredCompletedTask;
     }
 
     protected override ConfiguredValueTaskAwaitable ExecuteAsync(
@@ -53,96 +46,36 @@ public sealed class CredentialLiteDbService
         CancellationToken ct
     )
     {
-        return ExecuteCore(idempotentId, response, request, ct).ConfigureAwait(false);
+        return ExecuteCore(response, request, ct).ConfigureAwait(false);
     }
 
-    private readonly IFactory<DbValues> _dbValuesFactory;
-    private readonly IFactory<DbServiceOptions> _factoryOptions;
-
     private async ValueTask ExecuteCore(
-        Guid idempotentId,
         TurtlePostResponse response,
         TurtlePostRequest request,
         CancellationToken ct
     )
     {
-        var dbValues = _dbValuesFactory.Create();
         var edits = new AutoDictionary<Guid, EditCredentialEntity>();
-        var options = _factoryOptions.Create();
         var database = await Factory.CreateAsync(ct);
         var changeOrders = request.ChangeOrders;
         var validationErrors = response.ValidationErrors;
-        var userId = dbValues.UserId.ToString();
-        var isUseEvents = options.IsUseEvents;
 
         await database.ExecuteAsync(
-            db =>
+            async command =>
             {
-                var collection = db.GetCredentialEntityCollection();
-                Create(db, collection, options, idempotentId, request.CreateCredentials, dbValues);
+                await CreateAsync(command, request.CreateCredentials, ct).ConfigureAwait(false);
                 Edit(request.Edits, edits);
-                UpdateChangeOrder(collection, changeOrders, validationErrors, edits);
+                await UpdateChangeOrderAsync(command, changeOrders, validationErrors, edits, ct);
                 var items = edits.ToItemsArray();
-                db.EditEntities(userId, idempotentId, isUseEvents, items);
-                Delete(db, options, idempotentId, request.DeleteIds, dbValues);
 
-                return TaskHelper.ConfiguredCompletedTask;
-            },
-            ct
-        );
-    }
+                await command.ExecuteNonQueryAsync(
+                    items
+                        .Select(x => x.Id.CreateUpdateCredentialsQuery(x.GetUpdateProperties()))
+                        .ToArray(),
+                    ct
+                );
 
-    private async ValueTask UpdateCore(TurtleGetResponse source, CancellationToken ct)
-    {
-        var entities = GetCredentialEntities(source);
-
-        if (entities.Length == 0)
-        {
-            return;
-        }
-
-        var database = await Factory.CreateAsync(ct);
-
-        await database.ExecuteAsync(
-            db =>
-            {
-                var collection = db.GetCredentialEntityCollection();
-
-                var exists = entities
-                    .Where(x => collection.Exists(Query.EQ("_id", x.Id)))
-                    .Select(x => x.Id)
-                    .ToArray();
-
-                var updates = entities
-                    .Where(x => exists.Contains(x.Id))
-                    .Select(x => x.ToBsonDocument())
-                    .ToArray();
-
-                var inserts = entities
-                    .Where(x => !exists.Contains(x.Id))
-                    .Select(x => x.ToBsonDocument())
-                    .ToArray();
-
-                if (inserts.Length != 0)
-                {
-                    collection.Insert(inserts);
-                }
-
-                if (updates.Length != 0)
-                {
-                    collection.Update(updates);
-                }
-
-                if (source.Selectors is null)
-                {
-                    return TaskHelper.ConfiguredCompletedTask;
-                }
-
-                var ids = source
-                    .Selectors.SelectMany(x => GetCredentialEntities(x).Select(y => y.Id))
-                    .ToArray();
-
-                collection.Delete(Query.Not(Query.In("_id", ids.Select(x => new BsonValue(x)))));
+                await DeleteAsync(command, request.DeleteIds, ct);
 
                 return TaskHelper.ConfiguredCompletedTask;
             },
@@ -158,24 +91,18 @@ public sealed class CredentialLiteDbService
         var database = await Factory.CreateAsync(ct);
 
         return await database.ExecuteAsync(
-            db =>
+            async command =>
             {
-                var collection = db.GetCredentialEntityCollection();
-                var credentials = collection
-                    .FindAll()
-                    .Select(x => x.ToCredentialEntity())
-                    .ToArray();
+                var credentials = await command
+                    .ReadCredentialsAsync(CredentialsExt.SelectQuery, ct)
+                    .ToArrayAsync();
+
                 var response = CreateResponse(request, credentials);
 
-                return TaskHelper.FromResult(response);
+                return response;
             },
             ct
         );
-    }
-
-    private async ValueTask UpdateCore(TurtlePostRequest source, CancellationToken ct)
-    {
-        await ExecuteAsync(Guid.NewGuid(), new(), source, ct);
     }
 
     private void AddParents(
@@ -281,20 +208,14 @@ public sealed class CredentialLiteDbService
         return result;
     }
 
-    private void Delete(
-        UltraLiteDatabase database,
-        DbServiceOptions options,
-        Guid idempotentId,
-        Guid[] ids,
-        DbValues dbValues
-    )
+    private async ValueTask DeleteAsync(DbCommand command, Guid[] ids, CancellationToken ct)
     {
         if (ids.Length == 0)
         {
             return;
         }
 
-        database.DeleteEntities(dbValues.UserId.ToString(), idempotentId, options.IsUseEvents, ids);
+        await command.ExecuteNonQueryAsync(ids.CreateDeleteCredentialsQuery(), ct);
     }
 
     private void Edit(EditCredential[] edits, AutoDictionary<Guid, EditCredentialEntity> dictionary)
@@ -305,13 +226,10 @@ public sealed class CredentialLiteDbService
         }
     }
 
-    private void Create(
-        UltraLiteDatabase database,
-        UltraLiteCollection<BsonDocument> collection,
-        DbServiceOptions options,
-        Guid idempotentId,
+    private async ValueTask CreateAsync(
+        DbCommand command,
         Credential[] creates,
-        DbValues dbValues
+        CancellationToken ct
     )
     {
         if (creates.Length == 0)
@@ -324,25 +242,20 @@ public sealed class CredentialLiteDbService
         for (var index = 0; index < creates.Length; index++)
         {
             var credential = creates[index];
-
-            var query = credential.ParentId is null
-                ? Query.EQ(nameof(CredentialEntity.ParentId), BsonValue.Null)
-                : Query.EQ(nameof(CredentialEntity.ParentId), credential.ParentId);
-
-            var siblingCount = collection.Count(query);
             var entity = credential.ToCredentialEntity();
-            entity.OrderIndex = (uint)siblingCount + 1;
+            entity.OrderIndex = uint.MaxValue;
             entities[index] = entity;
         }
 
-        database.AddEntities($"{dbValues.UserId}", idempotentId, options.IsUseEvents, entities);
+        await command.ExecuteNonQueryAsync(entities.CreateInsertQuery(), ct);
     }
 
-    private void UpdateChangeOrder(
-        UltraLiteCollection<BsonDocument> collection,
+    private async ValueTask UpdateChangeOrderAsync(
+        DbCommand command,
         ChangeOrder[] changeOrders,
         List<ValidationError> errors,
-        AutoDictionary<Guid, EditCredentialEntity> edits
+        AutoDictionary<Guid, EditCredentialEntity> edits,
+        CancellationToken ct
     )
     {
         if (changeOrders.Length == 0)
@@ -352,18 +265,16 @@ public sealed class CredentialLiteDbService
 
         var allInsertIds = changeOrders.SelectMany(x => x.InsertIds).Distinct().ToArray();
 
-        var insertItems = collection
-            .Find(Query.In("_id", allInsertIds.Select(x => new BsonValue(x))))
-            .Select(x => x.ToCredentialEntity())
-            .ToArray();
+        var insertItems = await command
+            .ReadCredentialsAsync(allInsertIds.CreateSelectCredentialsQuery(), ct)
+            .ToArrayAsync();
 
         var insertItemsDictionary = insertItems.ToDictionary(x => x.Id).ToFrozenDictionary();
         var startIds = changeOrders.Select(x => x.StartId).Distinct().ToArray();
 
-        var startItems = collection
-            .Find(Query.In("_id", startIds.Select(x => new BsonValue(x))))
-            .Select(x => x.ToCredentialEntity())
-            .ToArray();
+        var startItems = await command
+            .ReadCredentialsAsync(startIds.CreateSelectCredentialsQuery(), ct)
+            .ToArrayAsync();
 
         var startItemsDictionary = startItems.ToDictionary(x => x.Id).ToFrozenDictionary();
 
@@ -373,23 +284,21 @@ public sealed class CredentialLiteDbService
             .Distinct()
             .ToArray();
 
-        var allSiblings = collection
-            .Find(
-                Query.In(
-                    nameof(CredentialEntity.ParentId),
-                    parentItems.Select(x => new BsonValue(x))
-                )
+        var allSiblings = await command
+            .ReadCredentialsAsync(
+                new(
+                    $"{CredentialsExt.SelectQuery} WHERE IN ({parentItems.ToParameterNames("ParentId")})",
+                    parentItems.ToQueryParameters("ParentId")
+                ),
+                ct
             )
-            .Select(x => x.ToCredentialEntity())
-            .ToArray();
+            .ToArrayAsync();
 
         if (startItems.Any(x => x.ParentId is null))
         {
-            allSiblings = collection
-                .Find(Query.EQ(nameof(CredentialEntity.ParentId), BsonValue.Null))
-                .Select(x => x.ToCredentialEntity())
-                .Concat(allSiblings)
-                .ToArray();
+            allSiblings = await command
+                .ReadCredentialsAsync($"{CredentialsExt.SelectQuery} WHERE ParentId IS NULL;", ct)
+                .ToArrayAsync();
         }
 
         foreach (var changeOrder in changeOrders)
@@ -431,32 +340,6 @@ public sealed class CredentialLiteDbService
                 edit.IsEditParentId = isEditParentId;
                 edit.OrderIndex = (uint)i + 1;
                 edit.ParentId = item.ParentId;
-            }
-        }
-    }
-
-    private static CredentialEntity[] GetCredentialEntities(TurtleGetResponse source)
-    {
-        return source
-            .Children.SelectMany(x => x.Value)
-            .Select(x => x.ToCredentialEntity())
-            .Concat(source.Bookmarks?.Select(x => x.ToCredentialEntity()) ?? [])
-            .Concat(source.Selectors?.SelectMany(GetCredentialEntities) ?? [])
-            .Concat(source.Parents.SelectMany(x => x.Value).Select(x => x.ToCredentialEntity()))
-            .Concat(source.Roots?.Select(x => x.ToCredentialEntity()) ?? [])
-            .DistinctBy(x => x.Id)
-            .ToArray();
-    }
-
-    private static IEnumerable<CredentialEntity> GetCredentialEntities(CredentialSelector selector)
-    {
-        yield return selector.Item.ToCredentialEntity();
-
-        foreach (var child in selector.Children)
-        {
-            foreach (var item in GetCredentialEntities(child))
-            {
-                yield return item;
             }
         }
     }
