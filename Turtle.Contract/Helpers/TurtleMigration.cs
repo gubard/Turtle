@@ -1,17 +1,18 @@
 ﻿using System.Collections.Frozen;
+using Nestor.Db.Models;
 
 namespace Turtle.Contract.Helpers
 {
     public static class TurtleMigration
     {
-        public static readonly FrozenDictionary<int, string> Migrations;
+        public static readonly FrozenDictionary<string, SqlQuery> Migrations;
 
         static TurtleMigration()
         {
-            Migrations = new Dictionary<int, string>
+            Migrations = new Dictionary<string, SqlQuery>
             {
                 {
-                    6,
+                    "0000_00_00_06_01",
                     @"
 CREATE TABLE IF NOT EXISTS Credentials (
     Id TEXT PRIMARY KEY NOT NULL,
@@ -34,11 +35,11 @@ CREATE TABLE IF NOT EXISTS Credentials (
 "
                 },
                 {
-                    21,
+                    "0000_00_00_06_02",
                     "ALTER TABLE Credentials ADD COLUMN IsBookmark INTEGER NOT NULL CHECK (IsBookmark IN (0, 1)) DEFAULT 0;"
                 },
                 {
-                    22,
+                    "0000_00_00_06_03",
                     "ALTER TABLE Credentials ADD COLUMN Link TEXT NOT NULL CHECK(length(Link) <= 1000) DEFAULT '';"
                 },
             }.ToFrozenDictionary();
