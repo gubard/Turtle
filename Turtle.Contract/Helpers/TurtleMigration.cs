@@ -29,18 +29,12 @@ CREATE TABLE IF NOT EXISTS Credentials (
     Type INTEGER NOT NULL,
     OrderIndex INTEGER NOT NULL,
     ParentId TEXT,
+    IsBookmark INTEGER NOT NULL CHECK (IsBookmark IN (0, 1)) DEFAULT 0,
+    Link TEXT NOT NULL CHECK(length(Link) <= 1000) DEFAULT '',
     -- Optional: Foreign key constraint for self-referencing ParentId
     FOREIGN KEY (ParentId) REFERENCES Credentials (Id)
 );
 "
-                },
-                {
-                    "0000_00_00_06_02",
-                    "ALTER TABLE Credentials ADD COLUMN IsBookmark INTEGER NOT NULL CHECK (IsBookmark IN (0, 1)) DEFAULT 0;"
-                },
-                {
-                    "0000_00_00_06_03",
-                    "ALTER TABLE Credentials ADD COLUMN Link TEXT NOT NULL CHECK(length(Link) <= 1000) DEFAULT '';"
                 },
             }.ToFrozenDictionary();
         }
