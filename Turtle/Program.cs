@@ -8,9 +8,8 @@ using Turtle.Contract.Services;
 using Turtle.Db.Services;
 using Zeus.Helpers;
 
-DefaultBsonDocument.AddDefaultBsonDocument(
-    nameof(CredentialEntity),
-    i => new CredentialEntity { Id = i }.ToBsonDocument()
+DefaultBsonDocument.AddDefaultBsonDocument(nameof(CredentialEntity), i =>
+    new CredentialEntity { Id = i }.ToBsonDocument()
 );
 
 var migration = new Dictionary<string, SqlQuery>();
@@ -39,8 +38,6 @@ await WebApplication
         TurtlePostRequest,
         TurtleGetResponse,
         TurtlePostResponse
-    >(
-        migration.ToFrozenDictionary(),
-        "Turtle",
-        builder => builder.Services.AddSingleton(TurtleJsonContext.Default.Options)
+    >(migration.ToFrozenDictionary(), "Turtle", builder =>
+        builder.Services.AddSingleton(TurtleJsonContext.Default.Options)
     );
